@@ -11,6 +11,7 @@ import pytest
 from core.data_structures import ScanConfig
 from core.file_index import FileIndex
 from core.search_logic import build_destination_index
+from utils import file_utils
 from utils.file_utils import calculate_file_hash
 
 
@@ -165,6 +166,21 @@ def test_chunked_hash_reads_every_byte_and_handles_empty_files(tmp_path, algorit
     empty = tmp_path / "empty"
     empty.touch()
     assert calculate_file_hash(empty, algorithm) == hashlib.new(algorithm, b"").hexdigest()
+
+
+def test_windows_version_check_ignores_fstat_ctime_mismatch(monkeypatch):
+    # CPython 3.12+ on Windows: os.stat() reports creation time as st_ctime,
+    # os.fstat() reports the NTFS change time. Both report st_birthtime_ns.
+    common = {"st_ino": 7, "st_dev": 3, "st_size": 10, "st_mtime_ns": 200, "st_birthtime_ns": 100}
+    path_stat = SimpleNamespace(**common, st_ctime_ns=100)
+    fd_stat = SimpleNamespace(**common, st_ctime_ns=250)
+    monkeypatch.setattr(file_utils.os, "name", "nt")
+    assert file_utils._same_file_version(path_stat, fd_stat)
+    assert not file_utils._same_file_version(
+        path_stat, SimpleNamespace(**{**common, "st_mtime_ns": 201}, st_ctime_ns=250)
+    )
+    monkeypatch.setattr(file_utils.os, "name", "posix")
+    assert not file_utils._same_file_version(path_stat, fd_stat)
 
 
 def test_cancel_during_hash_never_indexes_a_partial_digest(tmp_path, monkeypatch):

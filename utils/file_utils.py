@@ -55,6 +55,18 @@ def format_size(size_bytes: int) -> str:
     return f"{size:.1f} PB"
 
 
+def _comparable_ctime_ns(st):
+    # On Windows, CPython 3.12+ fills st_ctime differently depending on the call:
+    # os.stat()/DirEntry.stat() keep the legacy creation time, while os.fstat()
+    # reports the NTFS change time. Comparing those two would flag every
+    # written file as changed, so on Windows compare the creation time, which
+    # all of them report identically (st_birthtime_ns; before 3.12 st_ctime_ns
+    # already is the creation time everywhere). POSIX keeps the inode change time.
+    if os.name == "nt":
+        return getattr(st, "st_birthtime_ns", st.st_ctime_ns)
+    return st.st_ctime_ns
+
+
 def _same_file_version(first, second):
     # Windows DirEntry metadata may omit device/inode numbers. Compare identity
     # when supplied, and always compare the available size and nanosecond dates.
@@ -63,7 +75,7 @@ def _same_file_version(first, second):
         (not identity_known or (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino))
         and first.st_size == second.st_size
         and first.st_mtime_ns == second.st_mtime_ns
-        and first.st_ctime_ns == second.st_ctime_ns
+        and _comparable_ctime_ns(first) == _comparable_ctime_ns(second)
     )
 
 
