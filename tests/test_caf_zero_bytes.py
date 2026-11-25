@@ -1,4 +1,5 @@
 """Independent CAF records distinguish modern zero bytes from legacy unknowns."""
+
 import struct
 
 import pytest
